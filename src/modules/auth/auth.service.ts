@@ -1,6 +1,7 @@
-import { hashPassword } from "../../utils/password.js";
-import { CreatedUser, createUser } from "./auth.repository.js";
-import { RegisterInput } from "./auth.schema.js";
+import { email } from "zod";
+import { hashPassword, verifyPassword } from "../../utils/password.js";
+import { CreatedUser, createUser, findUserByEmail } from "./auth.repository.js";
+import { LoginInput, RegisterInput } from "./auth.schema.js";
 
 export class AppError extends Error {
     constructor(
@@ -44,4 +45,56 @@ export async function registerUser(input: RegisterInput): Promise<CreatedUser> {
         }
         throw error;
     }
+}
+
+export async function loginUser(input: LoginInput) {
+    // 1. Normalize the email.
+    const normalizedEmail = input.email.trim().toLowerCase();
+
+    // 2. Find the user with this email.
+    const user = await findUserByEmail(normalizedEmail);
+
+    // 3. Reject non-existent accounts.
+    // We don't return something like "User does not exist" as it would reveal
+    // whether an email address is registered. This is called account enumeration.
+    //
+    // An attacker could repeatedly submit email addresses
+    // and discover which ones belong to registered accounts.
+    //
+    // Instead, we return same generic message for both cases.
+    if (!user) {
+        throw new AppError(
+            401,
+            "INVALID_CREDENTIALS",
+            "Invalid email or password"
+        );
+    }
+
+    // 4. Verify the submitted password.
+    const passwordMatch = await verifyPassword(input.password, user.password_hash);
+
+    if (!passwordMatch) {
+        throw new AppError(
+            401,
+            "INVALID_CREDENTIALS",
+            "Invalid email or password"
+        );
+    }
+
+    // 5. Check whether the account is active.
+    if (!user.is_active) {
+        throw new AppError(
+            401,
+            "INVALID_CREDENTIALS",
+            "Invalid email or password"
+        );
+    }
+
+    // 6. Return a safe user representation.
+    return {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        emailVerified: user.email_verified_at !== null,
+    };
 }

@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
-import { registerSchema } from "./auth.schema.js";
-import { registerUser } from "./auth.service.js";
+import { loginSchema, registerSchema } from "./auth.schema.js";
+import { loginUser, registerUser } from "./auth.service.js";
 
 export async function registerController(req: Request, res: Response, next: NextFunction) {
     try {
@@ -41,5 +41,42 @@ export async function registerController(req: Request, res: Response, next: Next
     } catch (error) {
         // Pass the error to the next middleware (error handler).
         next(error);
+    }
+}
+
+export async function loginController(req: Request, res: Response, next: NextFunction) {
+    try {
+        // 1. Validate the request body.
+        const validationResult = loginSchema.safeParse(req.body);
+
+        if (!validationResult.success) {
+            // If validation fails, respond with a 400 Bad Request and the validation errors.
+            return res.status(400).json({
+                error: {
+                    code: "VALIDATION_ERROR",
+                    message: "Invalid login details",
+                    details: validationResult.error.issues.map(issue => ({
+                        path: issue.path.join("."),
+                        message: issue.message
+                    }))
+                }
+            });
+        }
+
+        // 2. Find the user by the email.
+        const user = await loginUser(validationResult.data);
+
+        // 3. Respond with the logged in user details (excluding sensitive information).
+        //
+        // Why 200 instead of 201?
+        //
+        // Because login doesn't create a new user resource. It verifies existing credentials.
+        return res.status(200).json({
+            message: "User logged in successfully",
+            user
+        });
+    } catch (err) {
+        // Pass the error to the next middleware (error handler).
+        next(err);
     }
 }

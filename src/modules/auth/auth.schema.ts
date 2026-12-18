@@ -20,3 +20,10 @@ export const registerSchema = z.object({
 //     password: string;
 // };
 export type RegisterInput = Omit<z.infer<typeof registerSchema>, "confirmPassword">;
+
+export const loginSchema = z.object({
+    email: z.email("Invalid email address").max(100, "Email must be at most 100 characters long"),
+    password: z.string().min(1, "Password is required").max(100, "Password must be at most 100 characters long")
+});
+
+export type LoginInput = z.infer<typeof loginSchema>;

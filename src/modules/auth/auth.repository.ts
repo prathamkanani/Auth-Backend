@@ -58,3 +58,33 @@ export async function createUser(input: Omit<RegisterInput, "confirmPassword">, 
         client.release();
     }
 }
+
+export interface LoginUser {
+    id: string;
+    name: string;
+    email: string;
+    password_hash: string
+    email_verified_at: Date | null;
+    is_active: boolean
+    created_at: Date;
+}
+
+export async function findUserByEmail(email: string): Promise<LoginUser | null> {
+    const result = pool.query<LoginUser>(
+        `
+            SELECT
+                id,
+                name,
+                email,
+                password_hash,
+                email_verified_at,
+                is_active,
+                created_at
+            FROM users
+            WHERE LOWER(email) = $1
+            LIMIT 1;  
+        `, [email]
+    );
+
+    return (await result).rows[0] ?? null;
+}
