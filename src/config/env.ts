@@ -44,6 +44,13 @@ const envSchema = z.object({
     .positive()
     .max(86400)
     .default(86400),
+
+  REFRESH_TOKEN_TTL_DAYS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(90)
+    .default(30),
 });
 
 export const env = envSchema.parse(process.env);

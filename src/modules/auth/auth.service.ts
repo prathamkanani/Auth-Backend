@@ -4,6 +4,9 @@ import { CreatedUser, createUser, findUserByEmail } from "./auth.repository.js";
 import { LoginInput, RegisterInput } from "./auth.schema.js";
 import { createAccessToken } from "../../utils/jwt.js";
 import { env } from "../../config/env.js";
+import { generateRefreshToken, hashRefreshToken } from "../../utils/refresh-token.js";
+import { pool } from "../../config/database.js";
+import { createSession, findSessionByTokenHash, isUserActive, rotateSessionToken } from "../sessions/session.repository.js";
 
 export class AppError extends Error {
     constructor(
@@ -95,7 +98,34 @@ export async function loginUser(input: LoginInput) {
     // 6. Create an access token for the authenticated user.
     const accessToken = await createAccessToken(user.id);
 
-    // 7. Return a safe user representation.
+    // 7. Create a refresh token.
+    const refreshToken = generateRefreshToken();
+
+    // 8. Hash the generated refresh token.
+    const refreshTokenHash = hashRefreshToken(refreshToken);
+
+    const expiresAt = new Date(
+        Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000
+    );
+
+    // 9. Create the session in PostgreSQL.
+    const client = await pool.connect();
+
+    try {
+        await client.query("BEGIN");
+
+        // 10. Create the user session storing it in the database.
+        await createSession(client, user.id, refreshTokenHash, expiresAt);
+
+        await client.query("COMMIT");
+    } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+    } finally {
+        client.release();
+    }
+
+    // 11. Return a safe user representation.
     return {
         user: {
             id: user.id,
@@ -104,6 +134,86 @@ export async function loginUser(input: LoginInput) {
             emailVerified: user.email_verified_at !== null,
         },
         accessToken,
+        refreshToken,
         expiresIn: env.ACCESS_TOKEN_TTL_SECONDS
     };
+}
+
+export async function refreshSession(incomingRefreshToken: string) {
+    const oldRefreshToken = hashRefreshToken(incomingRefreshToken);
+
+    const client = await pool.connect();
+
+    try {
+        await client.query("BEGIN");
+
+        // 1. Find and lock the existing session.
+        const session = await findSessionByTokenHash(client, oldRefreshToken);
+
+        if (!session) {
+            throw new AppError(
+                401,
+                "INVALID_REFRESH_TOKEN",
+                "Refresh token is invalid"
+            );
+        }
+
+        // 2. Check session revocation.
+        if (session.revoked_at !== null) {
+            throw new AppError(
+                401,
+                "INVALID_REFRESH_TOKEN",
+                "Refresh token is invalid"
+            );
+        }
+
+        // 3. Check session expiration.
+        if (new Date(session.expires_at).getTime() <= Date.now()) {
+            throw new AppError(
+                401,
+                "REFRESH_TOKEN_EXPIRED",
+                "Refresh token has expired"
+            );
+        }
+
+        // 4. Ensure the user account is active.
+        const isActive = await isUserActive(client, session.user_id);
+
+        if (!isActive) {
+            throw new AppError(
+                401,
+                "INVALID_REFRESH_TOKEN",
+                "Refresh token is invalid"
+            );
+        }
+
+        // 5. Generate replacement tokens.
+        const newAccessToken = await createAccessToken(session.user_id);
+
+        const newRefreshToken = generateRefreshToken();
+
+        const newRefreshTokenHash = hashRefreshToken(newRefreshToken);
+
+        const newExpiresAt = new Date(
+            Date.now() +
+            env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000
+        );
+
+        // 6. Replace the old refresh-token hash.
+        await rotateSessionToken(client, session.id!, newRefreshTokenHash, newExpiresAt);
+
+        // 7. Commit the transaction.
+        await client.query("COMMIT");
+
+        return {
+            accessToken: newAccessToken,
+            refreshToken: newRefreshToken,
+            expiresIn: env.ACCESS_TOKEN_TTL_SECONDS
+        };
+    } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+    } finally {
+        client.release();
+    }
 }

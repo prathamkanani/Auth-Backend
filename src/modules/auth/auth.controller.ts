@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
-import { loginSchema, registerSchema } from "./auth.schema.js";
-import { loginUser, registerUser } from "./auth.service.js";
+import { loginSchema, refreshTokenSchema, registerSchema } from "./auth.schema.js";
+import { loginUser, refreshSession, registerUser } from "./auth.service.js";
 
 export async function registerController(req: Request, res: Response, next: NextFunction) {
     try {
@@ -75,11 +75,46 @@ export async function loginController(req: Request, res: Response, next: NextFun
             message: "User logged in successfully",
             tokenType: "Bearer",
             accessToken: result.accessToken,
+            refreshToken: result.refreshToken,
             expiresIn: result.expiresIn,
             user: result.user
         });
     } catch (err) {
         // Pass the error to the next middleware (error handler).
         next(err);
+    }
+}
+
+export async function refreshTokenController(req: Request, res: Response, next: NextFunction) {
+    try {
+        // 1. Validate the request body.
+        const validationResult = refreshTokenSchema.safeParse(req.body);
+
+        if (!validationResult.success) {
+            // If validation fails, respond with a 400 Bad Request and the validation errors.
+            return res.status(400).json({
+                error: {
+                    code: "VALIDATION_ERROR",
+                    message: "Invalid refresh token",
+                    details: validationResult.error.issues.map(issue => ({
+                        path: issue.path.join("."),
+                        message: issue.message
+                    }))
+                }
+            });
+        }
+
+        // 2. Find the session by refresh token hash.
+        const result = await refreshSession(validationResult.data.refreshToken);
+
+        return res.status(200).json({
+            message: "Tokens refreshed successfully",
+            tokenType: "Bearer",
+            accessToken: result.accessToken,
+            refreshToken: result.refreshToken,
+            expiresIn: result.expiresIn
+        });
+    } catch (error) {
+        next(error);
     }
 }
