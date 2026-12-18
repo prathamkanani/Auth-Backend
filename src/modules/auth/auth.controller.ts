@@ -63,8 +63,8 @@ export async function loginController(req: Request, res: Response, next: NextFun
             });
         }
 
-        // 2. Find the user by the email.
-        const user = await loginUser(validationResult.data);
+        // 2. Find the user by the email and get the result.
+        const result = await loginUser(validationResult.data);
 
         // 3. Respond with the logged in user details (excluding sensitive information).
         //
@@ -73,7 +73,10 @@ export async function loginController(req: Request, res: Response, next: NextFun
         // Because login doesn't create a new user resource. It verifies existing credentials.
         return res.status(200).json({
             message: "User logged in successfully",
-            user
+            tokenType: "Bearer",
+            accessToken: result.accessToken,
+            expiresIn: result.expiresIn,
+            user: result.user
         });
     } catch (err) {
         // Pass the error to the next middleware (error handler).

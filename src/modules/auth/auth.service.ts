@@ -2,6 +2,8 @@ import { email } from "zod";
 import { hashPassword, verifyPassword } from "../../utils/password.js";
 import { CreatedUser, createUser, findUserByEmail } from "./auth.repository.js";
 import { LoginInput, RegisterInput } from "./auth.schema.js";
+import { createAccessToken } from "../../utils/jwt.js";
+import { env } from "../../config/env.js";
 
 export class AppError extends Error {
     constructor(
@@ -90,11 +92,18 @@ export async function loginUser(input: LoginInput) {
         );
     }
 
+    // 6. Create an access token for the authenticated user.
+    const accessToken = await createAccessToken(user.id);
+
     // 6. Return a safe user representation.
     return {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        emailVerified: user.email_verified_at !== null,
+        user: {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            emailVerified: user.email_verified_at !== null,
+        },
+        accessToken,
+        expiresIn: env.ACCESS_TOKEN_TTL_SECONDS
     };
 }

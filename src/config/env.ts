@@ -31,6 +31,19 @@ const envSchema = z.object({
       "silent"
     ])
     .default("info"),
+
+  JWT_ACCESS_SECRET: z.string().min(43),
+
+  JWT_ISSUER: z.url().default("http://localhost:3000"),
+
+  JWT_AUDIENCE: z.string().min(1).default("auth-backend-client"),
+
+  ACCESS_TOKEN_TTL_SECONDS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(86400)
+    .default(86400),
 });
 
 export const env = envSchema.parse(process.env);
