@@ -95,7 +95,7 @@ export async function loginUser(input: LoginInput) {
     // 6. Create an access token for the authenticated user.
     const accessToken = await createAccessToken(user.id);
 
-    // 6. Return a safe user representation.
+    // 7. Return a safe user representation.
     return {
         user: {
             id: user.id,
