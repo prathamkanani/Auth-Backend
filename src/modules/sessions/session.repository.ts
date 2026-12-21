@@ -87,3 +87,47 @@ export async function isUserActive(
 
     return result.rowCount === 1;
 }
+
+export async function revokeSessionByTokenHash(
+    client: PoolClient,
+    tokenHash: string
+): Promise<void> {
+    // [#] LEARNING:
+    //
+    // COALESCE returns the first non-null value.
+    //
+    // Therefore:
+    // - If revoked_at is currently NULL, it sets the current timestamp.
+    // - If revoked_at already contains a timestamp, it preserves the original timestamp.
+    //
+    // Why preserve it?
+    //
+    // Because we want to know when the session was originally revoked. Repeated logout requests shouldn't overwrite that information.
+    //
+    //
+    // AND revoked_at IS NULL
+    // Only updates sessions that haven't already been revoked.
+    // This makes the operation idempotent.
+    await client.query(
+        `UPDATE sessions
+         SET revoked_at = COALESCE(revoked_at, NOW()),
+            updated_at = NOW()
+         WHERE refresh_token_hash = $1
+            AND revoked_at IS NULL
+        `, [tokenHash]
+    );
+}
+
+export async function revokeAllUserSessions(
+    client: PoolClient,
+    userId: string
+): Promise<void> {
+    await client.query(
+        `UPDATE sessions
+         SET revoked_at = COALESCE(revoked_at, NOW()),
+            updated_at = NOW()
+         WHERE user_id = $1
+            AND revoked_at IS NULL
+        `, [userId]
+    );
+}

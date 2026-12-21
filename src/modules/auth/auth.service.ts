@@ -6,7 +6,7 @@ import { createAccessToken } from "../../utils/jwt.js";
 import { env } from "../../config/env.js";
 import { generateRefreshToken, hashRefreshToken } from "../../utils/refresh-token.js";
 import { pool } from "../../config/database.js";
-import { createSession, findSessionByTokenHash, isUserActive, rotateSessionToken } from "../sessions/session.repository.js";
+import { createSession, findSessionByTokenHash, isUserActive, revokeAllUserSessions, rotateSessionToken } from "../sessions/session.repository.js";
 
 export class AppError extends Error {
     constructor(
@@ -212,6 +212,28 @@ export async function refreshSession(incomingRefreshToken: string) {
         };
     } catch (error) {
         await client.query("ROLLBACK");
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+
+export async function logoutAllSessions(userId: string) {
+    const client = await pool.connect();
+
+    let transactionStarted = false;
+
+    try {
+        await client.query("BEGIN");
+        transactionStarted = true;
+
+        await revokeAllUserSessions(client, userId);
+
+        await client.query("COMMIT");
+        transactionStarted = false;
+    } catch (error) {
+        if (transactionStarted) await client.query("ROLLBACK");
+
         throw error;
     } finally {
         client.release();

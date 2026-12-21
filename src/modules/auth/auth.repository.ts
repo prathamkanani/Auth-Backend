@@ -1,4 +1,6 @@
 import { pool } from "../../config/database.js";
+import { hashRefreshToken } from "../../utils/refresh-token.js";
+import { revokeSessionByTokenHash } from "../sessions/session.repository.js";
 import { RegisterInput } from "./auth.schema.js";
 
 export interface CreatedUser {
@@ -87,4 +89,28 @@ export async function findUserByEmail(email: string): Promise<LoginUser | null> 
     );
 
     return (await result).rows[0] ?? null;
+}
+
+export async function logoutSession(refreshToken: string): Promise<void> {
+    const tokenHash = hashRefreshToken(refreshToken);
+
+    const client = await pool.connect();
+
+    let transactionStarted = false;
+
+    try {
+        await client.query("BEGIN");
+        transactionStarted = true;
+
+        await revokeSessionByTokenHash(client, tokenHash);
+
+        await client.query("COMMIT");
+        transactionStarted = false;
+    } catch (error) {
+        if (transactionStarted) await client.query("ROLLBACK");
+
+        throw error;
+    } finally {
+        client.release();
+    }
 }

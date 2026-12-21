@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
-import { loginSchema, refreshTokenSchema, registerSchema } from "./auth.schema.js";
-import { loginUser, refreshSession, registerUser } from "./auth.service.js";
+import { loginSchema, logoutSchema, refreshTokenSchema, registerSchema } from "./auth.schema.js";
+import { loginUser, logoutAllSessions, refreshSession, registerUser } from "./auth.service.js";
+import { logoutSession } from "./auth.repository.js";
 
 export async function registerController(req: Request, res: Response, next: NextFunction) {
     try {
@@ -114,6 +115,54 @@ export async function refreshTokenController(req: Request, res: Response, next: 
             refreshToken: result.refreshToken,
             expiresIn: result.expiresIn
         });
+    } catch (error) {
+        next(error);
+    }
+}
+
+export async function logoutController(req: Request, res: Response, next: NextFunction) {
+    try {
+        // 1. Validate the request body.
+        const validationResult = logoutSchema.safeParse(req.body);
+
+        if (!validationResult.success) {
+            // If validation fails, respond with a 400 Bad Request and the validation errors.
+            return res.status(400).json({
+                error: {
+                    code: "VALIDATION_ERROR",
+                    message: "Invalid logout request",
+                    details: validationResult.error.issues.map(issue => ({
+                        path: issue.path.join("."),
+                        message: issue.message
+                    }))
+                }
+            });
+        }
+
+        await logoutSession(validationResult.data.refreshToken);
+
+        // 204 No Content means:
+        // The server successfully processed the request and has no response body to send.
+        return res.status(204).send();
+    } catch (error) {
+        next(error);
+    }
+}
+
+export async function logoutAllController(req: Request, res: Response, next: NextFunction) {
+    try {
+        if (!req.user) {
+            return res.status(401).json({
+                error: {
+                    code: "UNAUTHENTICATED",
+                    message: "Authentication required"
+                }
+            });
+        }
+
+        await logoutAllSessions(req.user.id);
+
+        return res.status(204).send();
     } catch (error) {
         next(error);
     }
