@@ -68,7 +68,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
 
-        CREATE INDEX password_reset_tokens_user_id_idx ON password_reset_tokens(user_id);
+        CREATE INDEX IF NOT EXISTS password_reset_tokens_user_id_idx ON password_reset_tokens(user_id);
 
         -- 5. ROLES
         CREATE TABLE IF NOT EXISTS roles (
@@ -85,7 +85,7 @@ export async function up(pgm: MigrationBuilder): Promise<void> {
             PRIMARY KEY (user_id, role_id)
         );
 
-        CREATE INDEX user_roles_role_id_idx ON user_roles(role_id);
+        CREATE INDEX IF NOT EXISTS user_roles_role_id_idx ON user_roles(role_id);
 
         -- INITIAL ROLE DATA
         INSERT INTO roles (name, description) VALUES
