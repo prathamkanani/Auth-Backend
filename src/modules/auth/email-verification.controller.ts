@@ -1,7 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { resendVerificationSchema, verifyEmailSchema } from "./auth.schema.js";
-import { issueVerificationEmail, verifyEmail } from "./email-verification.service.js";
-import { findUserByEmail } from "./auth.repository.js";
+import { resendVerificationEmail, verifyEmail } from "./email-verification.service.js";
 
 export async function verifyEmailController(
     req: Request,
@@ -47,13 +46,7 @@ export async function resendVerificationController(
             });
         }
 
-        const normalizedEmail = validationResult.data.email.toLowerCase();
-
-        const user = await findUserByEmail(normalizedEmail);
-
-        if (user && user.email_verified_at === null && user.is_active) {
-            await issueVerificationEmail(user.id, user.email);
-        }
+        await resendVerificationEmail(validationResult.data.email);
 
         return res.status(200).json({
             message: "A verification email will be sent!"

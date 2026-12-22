@@ -1,8 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { forgotPasswordSchema, loginSchema, logoutSchema, refreshTokenSchema, registerSchema, resetPasswordSchema } from "./auth.schema.js";
-import { loginUser, logoutAllSessions, refreshSession, registerUser } from "./auth.service.js";
-import { logoutSession } from "./auth.repository.js";
-import { issueVerificationEmail } from "./email-verification.service.js";
+import { loginUser, logoutAllSessions, logoutSession, refreshSession, registerUser } from "./auth.service.js";
 import { requestPasswordReset, resetPassword } from "./password-reset.service.js";
 
 export async function registerController(req: Request, res: Response, next: NextFunction) {
@@ -27,13 +25,10 @@ export async function registerController(req: Request, res: Response, next: Next
         // 2. Strip confirmPassword before passing data to the database
         const { confirmPassword, ...userData } = validationResult.data;
 
-        // 2. Register the user using the validated input.
+        // 2. Register the user using the validated input (also sends verification email).
         const createdUser = await registerUser(userData);
 
-        // 3. Send an email verification link.
-        await issueVerificationEmail(createdUser.id, createdUser.email);
-
-        // 4. Respond with the created user details (excluding sensitive information).
+        // 3. Respond with the created user details (excluding sensitive information).
         return res.status(201).json({
             message: "User registered successfully",
             user: {

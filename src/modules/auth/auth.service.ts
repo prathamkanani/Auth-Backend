@@ -1,4 +1,3 @@
-import { email } from "zod";
 import { hashPassword, verifyPassword } from "../../utils/password.js";
 import { CreatedUser, createUser, findUserByEmail } from "./auth.repository.js";
 import { LoginInput, RegisterInput } from "./auth.schema.js";
@@ -6,7 +5,8 @@ import { createAccessToken } from "../../utils/jwt.js";
 import { env } from "../../config/env.js";
 import { generateRefreshToken, hashRefreshToken } from "../../utils/refresh-token.js";
 import { pool } from "../../config/database.js";
-import { createSession, findSessionByTokenHash, isUserActive, revokeAllUserSessions, rotateSessionToken } from "../sessions/session.repository.js";
+import { createSession, findSessionByTokenHash, isUserActive, revokeAllUserSessions, revokeSessionByTokenHash, rotateSessionToken } from "../sessions/session.repository.js";
+import { issueVerificationEmail } from "./email-verification.service.js";
 
 export class AppError extends Error {
     constructor(
@@ -30,13 +30,14 @@ export async function registerUser(input: RegisterInput): Promise<CreatedUser> {
     const passwordHash = await hashPassword(normalizedInput.password);
 
     // 3. Create the user and assign the default role.
+    let createdUser: CreatedUser;
     try {
         // A. Why didn't we check whether the email exists before inserting?
         //
         // Race conditions can occur in a concurrent environment. If two requests try to register the same email simultaneously, 
         // both might pass the existence check and attempt to insert, leading to a unique constraint violation. 
         // By relying on the database's unique constraint, we ensure data integrity and handle such cases gracefully.
-        return await createUser(normalizedInput, passwordHash);
+        createdUser = await createUser(normalizedInput, passwordHash);
     } catch (error: any) {
         // Handle unique constraint violation for email.
         // "23505" is the PostgreSQL error code for unique violation.
@@ -50,6 +51,11 @@ export async function registerUser(input: RegisterInput): Promise<CreatedUser> {
         }
         throw error;
     }
+
+    // 4. Send an email verification link.
+    await issueVerificationEmail(createdUser.id, createdUser.email);
+
+    return createdUser;
 }
 
 export async function loginUser(input: LoginInput) {
@@ -212,6 +218,30 @@ export async function refreshSession(incomingRefreshToken: string) {
         };
     } catch (error) {
         await client.query("ROLLBACK");
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+
+export async function logoutSession(refreshToken: string): Promise<void> {
+    const tokenHash = hashRefreshToken(refreshToken);
+
+    const client = await pool.connect();
+
+    let transactionStarted = false;
+
+    try {
+        await client.query("BEGIN");
+        transactionStarted = true;
+
+        await revokeSessionByTokenHash(client, tokenHash);
+
+        await client.query("COMMIT");
+        transactionStarted = false;
+    } catch (error) {
+        if (transactionStarted) await client.query("ROLLBACK");
+
         throw error;
     } finally {
         client.release();

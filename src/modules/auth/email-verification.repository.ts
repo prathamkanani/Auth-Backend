@@ -42,3 +42,18 @@ export async function consumeVerificationToken(
 
     return result.rows[0]?.user_id ?? null;
 }
+
+export async function markUserEmailVerified(
+    client: PoolClient,
+    userId: string
+): Promise<void> {
+    await client.query(
+        `
+            UPDATE users
+            SET email_verified_at = COALESCE(email_verified_at, NOW()),
+                updated_at = NOW()
+            WHERE id = $1
+        `,
+        [userId]
+    );
+}

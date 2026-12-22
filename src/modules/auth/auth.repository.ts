@@ -1,6 +1,4 @@
 import { pool } from "../../config/database.js";
-import { hashRefreshToken } from "../../utils/refresh-token.js";
-import { revokeSessionByTokenHash } from "../sessions/session.repository.js";
 import { RegisterInput } from "./auth.schema.js";
 
 export interface CreatedUser {
@@ -16,7 +14,12 @@ export async function createUser(input: Omit<RegisterInput, "confirmPassword">, 
     // transaction must execute on the same PostgreSQL connection.
     const client = await pool.connect();
 
+    let transactionStarted = false;
+
     try {
+        await client.query("BEGIN");
+        transactionStarted = true;
+
         // 1. Insert the new user.
         const userResult = await client.query<CreatedUser>(
             // RETURNING already returns the selected columns, so we don't need to query the user again. 
@@ -46,11 +49,14 @@ export async function createUser(input: Omit<RegisterInput, "confirmPassword">, 
 
         // 4. Commit both operations.
         await client.query("COMMIT");
+        transactionStarted = false;
 
         return user;
     } catch (error) {
         // Undo any changes made during the transaction if an error occurs.
-        await client.query("ROLLBACK");
+        if (transactionStarted) {
+            await client.query("ROLLBACK");
+        }
         throw error;
     } finally {
         // Always return the connection to the pool.
@@ -89,28 +95,4 @@ export async function findUserByEmail(email: string): Promise<LoginUser | null> 
     );
 
     return (await result).rows[0] ?? null;
-}
-
-export async function logoutSession(refreshToken: string): Promise<void> {
-    const tokenHash = hashRefreshToken(refreshToken);
-
-    const client = await pool.connect();
-
-    let transactionStarted = false;
-
-    try {
-        await client.query("BEGIN");
-        transactionStarted = true;
-
-        await revokeSessionByTokenHash(client, tokenHash);
-
-        await client.query("COMMIT");
-        transactionStarted = false;
-    } catch (error) {
-        if (transactionStarted) await client.query("ROLLBACK");
-
-        throw error;
-    } finally {
-        client.release();
-    }
 }

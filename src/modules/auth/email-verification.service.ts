@@ -3,8 +3,9 @@ import { env } from "../../config/env.js";
 import { sendEmail } from "../../services/email.service.js";
 import { verificationEmailTemplate } from "../../services/email.template.js";
 import { generateOneTimeToken, hashOneTimeToken } from "../../utils/one-time-token.js";
+import { findUserByEmail } from "./auth.repository.js";
 import { AppError } from "./auth.service.js";
-import { consumeVerificationToken, createVerificationToken } from "./email-verification.repository.js";
+import { consumeVerificationToken, createVerificationToken, markUserEmailVerified } from "./email-verification.repository.js";
 
 export async function issueVerificationEmail(
     userId: string,
@@ -43,6 +44,18 @@ export async function issueVerificationEmail(
     await sendEmail(email, "Verify your email address", verificationEmailTemplate(verificationUrl));
 }
 
+export async function resendVerificationEmail(
+    email: string
+): Promise<void> {
+    const normalizedEmail = email.trim().toLowerCase();
+
+    const user = await findUserByEmail(normalizedEmail);
+
+    if (user && user.email_verified_at === null && user.is_active) {
+        await issueVerificationEmail(user.id, user.email);
+    }
+}
+
 export async function verifyEmail(
     token: string
 ) {
@@ -68,15 +81,7 @@ export async function verifyEmail(
             );
         }
 
-        await client.query(
-            `
-                UPDATE users
-                SET email_verified_at = COALESCE(email_verified_at, NOW()),
-                    updated_at = NOW()
-                WHERE id = $1
-            `,
-            [userId]
-        );
+        await markUserEmailVerified(client, userId);
 
         await client.query("COMMIT");
         transactionStarted = false;
