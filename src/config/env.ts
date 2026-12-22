@@ -16,9 +16,8 @@ const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
 
   CLIENT_ORIGIN: z
-    .string()
     .url()
-    .default("http://localhost:5173"),
+    .default("http://localhost:3000"),
 
   LOG_LEVEL: z
     .enum([
@@ -51,6 +50,26 @@ const envSchema = z.object({
     .positive()
     .max(90)
     .default(30),
+
+  EMAIL_VERIFICATION_TTL_HOURS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(72)
+    .default(24),
+
+  PASSWORD_RESET_TTL_MINUTES: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(60)
+    .default(15),
+
+  SMTP_HOST: z.string().min(1),
+  SMTP_PORT: z.coerce.number().int().positive(),
+  SMTP_USER: z.string().min(1),
+  SMTP_PASSWORD: z.string().min(1),
+  EMAIL_FROM: z.string().min(1),
 });
 
 export const env = envSchema.parse(process.env);

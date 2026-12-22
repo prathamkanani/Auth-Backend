@@ -1,7 +1,9 @@
 import { Request, Response, NextFunction } from "express";
-import { loginSchema, logoutSchema, refreshTokenSchema, registerSchema } from "./auth.schema.js";
+import { forgotPasswordSchema, loginSchema, logoutSchema, refreshTokenSchema, registerSchema, resetPasswordSchema } from "./auth.schema.js";
 import { loginUser, logoutAllSessions, refreshSession, registerUser } from "./auth.service.js";
 import { logoutSession } from "./auth.repository.js";
+import { issueVerificationEmail } from "./email-verification.service.js";
+import { requestPasswordReset, resetPassword } from "./password-reset.service.js";
 
 export async function registerController(req: Request, res: Response, next: NextFunction) {
     try {
@@ -28,7 +30,10 @@ export async function registerController(req: Request, res: Response, next: Next
         // 2. Register the user using the validated input.
         const createdUser = await registerUser(userData);
 
-        // 3. Respond with the created user details (excluding sensitive information).
+        // 3. Send an email verification link.
+        await issueVerificationEmail(createdUser.id, createdUser.email);
+
+        // 4. Respond with the created user details (excluding sensitive information).
         return res.status(201).json({
             message: "User registered successfully",
             user: {
@@ -163,6 +168,64 @@ export async function logoutAllController(req: Request, res: Response, next: Nex
         await logoutAllSessions(req.user.id);
 
         return res.status(204).send();
+    } catch (error) {
+        next(error);
+    }
+}
+
+export async function forgotPasswordController(
+    req: Request,
+    res: Response,
+    next: NextFunction
+) {
+    try {
+        const validation = forgotPasswordSchema.safeParse(req.body);
+
+        if (!validation.success) {
+            return res.status(400).json({
+                error: {
+                    code: "VALIDATION_ERROR",
+                    message: "Invalid password reset request"
+                }
+            });
+        }
+
+        await requestPasswordReset(validation.data.email);
+
+        // 202 Accepted tells the client that the request has been accepted for processing.
+        return res.status(202).json({
+            message: "A password reset email will be sent"
+        });
+    } catch (error) {
+        next(error);
+    }
+}
+
+export async function resetPasswordController(
+    req: Request,
+    res: Response,
+    next: NextFunction
+) {
+    try {
+        const validation = resetPasswordSchema.safeParse(req.body);
+
+        if (!validation.success) {
+            return res.status(400).json({
+                error: {
+                    code: "VALIDATION_ERROR",
+                    message: "Invalid password reset request"
+                }
+            });
+        }
+
+        await resetPassword(
+            validation.data.token,
+            validation.data.newPassword
+        );
+
+        return res.status(200).json({
+            message: "Password reset successfully. Please log in again."
+        });
     } catch (error) {
         next(error);
     }
